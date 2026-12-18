@@ -8,7 +8,7 @@ VERILATOR ?= verilator
 VIEWER    ?= gtkwave
 TB        ?= testbench/tests/$(TOP).cc
 OUT       := build/$(TOP)/trace-$(TRACE)
-FLAGS     := --top-module $(TOP) --assert -Wall -f rtl/files.f
+FLAGS     := --top-module $(TOP) --assert -Wall -f rtl/files.f $(EXTRA_FLAGS)
 ifeq ($(TOP),smoke)
 FLAGS     += testbench/tests/smoke.sv
 endif
@@ -43,3 +43,10 @@ test-pkg:
 	$(VERILATOR) --binary -j $(JOBS) --assert -Wall --top-module dcache_pkg_test \
 		--Mdir build/dcache_pkg_test -f rtl/files.f testbench/tests/dcache_pkg_test.sv
 	build/dcache_pkg_test/Vdcache_pkg_test
+
+# Keep the two parameterizations in separate Verilator build directories.
+.PHONY: test-sram
+test-sram:
+	$(MAKE) run TOP=sram_1rw
+	$(MAKE) run TOP=sram_1rw OUT=build/sram_1rw/tag-$(TRACE) \
+		EXTRA_FLAGS="-GDATA_WIDTH=21 -GMASK_WIDTH=1 -CFLAGS -DTAG_SRAM"
