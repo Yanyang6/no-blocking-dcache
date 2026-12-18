@@ -35,3 +35,11 @@ wave:
 
 clean:
 	rm -rf build
+
+# The package has no ports or clock. Run its self-checking SystemVerilog test.
+.PHONY: test-pkg
+test-pkg:
+	@mkdir -p build/dcache_pkg_test
+	$(VERILATOR) --binary -j $(JOBS) --assert -Wall --top-module dcache_pkg_test \
+		--Mdir build/dcache_pkg_test -f rtl/files.f testbench/tests/dcache_pkg_test.sv
+	build/dcache_pkg_test/Vdcache_pkg_test
