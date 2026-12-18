@@ -50,3 +50,10 @@ test-sram:
 	$(MAKE) run TOP=sram_1rw
 	$(MAKE) run TOP=sram_1rw OUT=build/sram_1rw/tag-$(TRACE) \
 		EXTRA_FLAGS="-GDATA_WIDTH=21 -GMASK_WIDTH=1 -CFLAGS -DTAG_SRAM"
+
+.PHONY: test-plru test-metadata
+test-plru:
+	$(MAKE) run TOP=dcache_plru
+
+test-metadata:
+	$(MAKE) run TOP=dcache_metadata
