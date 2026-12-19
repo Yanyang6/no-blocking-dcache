@@ -13,6 +13,9 @@
 | P7 | [axi4_line_controller](axi4_line_controller.md) | AW 和 W 谁先发？第 8 拍之后为何还不能释放缓冲？ |
 | P8 | [dcache_miss_handler](dcache_miss_handler.md) | 写回旧行、安装新行和 CPU 响应分别在哪一拍？ |
 | P9 | [dcache_core](dcache_core.md) | S2 如何保持响应？什么时候可以同时接收下一笔请求？ |
+| P10 | [dcache_top](dcache_top.md) | CPU 端口如何打包？整行请求如何连接 AXI？ |
+| P11 | [整机差分验证](verification.md) | 如何核对替换、写回和最终内存？ |
+| P12 | [性能基线](verification.md#baseline) | 哪些周期算阻塞？如何复现实验？ |
 
 ## 看波形时直接跳转
 
@@ -23,7 +26,7 @@
 
 ## 跟一次请求读源码
 
-取地址 `0x8000_00A8`，它在 Set 5、Bank 2。以下是 V0 设计中的连接关系，P9 已实现 S1/S2 和 Miss 控制，P10 将在顶层连接 Core 和 P7。
+取地址 `0x8000_00A8`，它在 Set 5、Bank 2。以下是 V0 设计中的连接关系，P9 已实现 S1/S2 和 Miss 控制，P10 在顶层连接 Core 和 P7。
 
 ```text
                    S1 发起 Load

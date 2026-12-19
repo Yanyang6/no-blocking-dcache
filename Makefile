@@ -82,3 +82,13 @@ test-top:
 	$(MAKE) run TOP=dcache_top
 
 test-v0: test-pkg test-sram test-plru test-metadata test-tag test-data test-axi test-miss test-core test-top
+
+# Each workload starts with a fresh DUT, AXI memory and reference model.
+SEED ?= 12
+COUNT ?= 50000
+.PHONY: bench-v0
+bench-v0:
+	$(MAKE) build TOP=dcache_top TRACE=0
+	@set -e; for workload in hot stream conflict random mixed; do \
+		build/dcache_top/trace-0/Vdcache_top $(SEED) $(COUNT) $$workload; \
+	done

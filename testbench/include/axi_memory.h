@@ -11,6 +11,7 @@ public:
     enum class Order { Random, AddressFirst, DataFirst, Together };
     Order order = Order::Random;
     unsigned latency = 4, gap = 2, ready_percent = 65;
+    bool fixed_delay = false;
     int bad_beat = -1;
     bool fail_write = false;
     unsigned reads = 0, writes = 0;
@@ -87,7 +88,7 @@ private:
     uint32_t addr = 0;
     Line buffer{};
     bool ready() { return rng() % 100 < ready_percent; }
-    unsigned wait(unsigned max) { return rng() % (max + 1); }
+    unsigned wait(unsigned max) { return fixed_delay ? max : rng() % (max + 1); }
     void check_address(uint32_t a, unsigned len, unsigned size, unsigned burst) {
         if ((a & 31) || len != 7 || size != 2 || burst != 1)
             throw std::runtime_error("invalid cache line burst");

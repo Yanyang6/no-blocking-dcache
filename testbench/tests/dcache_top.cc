@@ -201,7 +201,7 @@ static void directed(TopTest& tb) {
     tb.run({{a + 64}, {a + 68}});
 }
 
-static std::vector<Request> workload(unsigned seed, unsigned count) {
+static std::vector<Request> workload(unsigned seed, unsigned count, const std::string& name) {
     std::mt19937 gen(seed);
     std::vector<Request> trace;
     for (unsigned i = 0; i < count; ++i) {
@@ -215,6 +215,19 @@ static std::vector<Request> workload(unsigned seed, unsigned count) {
         }
         unsigned mask = gen() % 5 < 2 ? 1 + gen() % 15 : 0;
         if (i / 128 % 5 == 3) mask = i % 2 ? 0 : 15;
+        if (name == "hot") {
+            offset = (i * 4) & 2047;
+            mask = 0;
+        } else if (name == "stream") {
+            offset = (i * 4) & 65535;
+            mask = 0;
+        } else if (name == "conflict") {
+            offset = (i % 8) * 2048;
+            mask = 15;
+        } else if (name == "random") {
+            offset = gen() & 65535;
+            mask = 0;
+        }
         trace.push_back({BASE + offset, uint32_t(gen()), mask});
     }
     return trace;
@@ -223,15 +236,33 @@ static std::vector<Request> workload(unsigned seed, unsigned count) {
 int main(int argc, char** argv) {
     unsigned seed = argc > 1 ? std::stoul(argv[1]) : 12;
     unsigned count = argc > 2 ? std::stoul(argv[2]) : 50000;
-    std::printf("V0 seed=%u count=%u\n", seed, count);
+    bool bench = argc > 3;
+    std::string name = bench ? argv[3] : "mixed";
+    std::printf("V0 seed=%u count=%u workload=%s mode=%s\n", seed, count,
+                name.c_str(), bench ? "bench" : "test");
     TopTest tb(seed);
     try {
         tb.check(count > 0, "empty workload");
-        directed(tb);
-        auto s = tb.run(workload(seed, count), true);
-        tb.finish();
-        std::printf("P11 PASS cycles=%llu hits=%u writes=%u bank=%u miss=%u response=%u memory match\n",
-                    (unsigned long long)s.cycles, s.hits, s.writes, s.bank, s.miss, s.response);
+        tb.check(name == "hot" || name == "stream" || name == "conflict" ||
+                 name == "random" || name == "mixed", "unknown benchmark");
+        if (bench) {
+            tb.mem.fixed_delay = true;
+            tb.mem.latency = 12;
+            tb.mem.gap = 0;
+            tb.mem.ready_percent = 100;
+        } else {
+            directed(tb);
+        }
+        unsigned reads = tb.mem.reads, writes = tb.mem.writes;
+        auto s = tb.run(workload(seed, count, name), !bench);
+        tb.check(tb.mem.reads - reads == count - s.hits && tb.mem.writes - writes == s.writes,
+                 "AXI transaction totals");
+        tb.finish();  // Excluded from all reported metrics.
+        std::printf("%s PASS %s cycles=%llu hits=%u (%.2f%%) latency=%.3f req/cycle=%.6f "
+                    "writes=%u bank=%u miss=%u response=%u memory match\n",
+                    bench ? "P12" : "P11", name.c_str(), (unsigned long long)s.cycles, s.hits,
+                    100.0 * s.hits / count, double(s.latency) / count, double(count) / s.cycles,
+                    s.writes, s.bank, s.miss, s.response);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL seed=%u count=%u: %s\n", seed, count, e.what());
         tb.report();
