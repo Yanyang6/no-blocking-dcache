@@ -6,7 +6,7 @@
 #include <stdexcept>
 
 struct Stats {
-    uint64_t cycles = 0, latency = 0, tail = 0;
+    uint64_t cycles = 0, latency = 0, tail = 0, wait_mshr = 0;
     unsigned hits = 0, reads = 0, writes = 0, completed = 0;
     unsigned bank = 0, same_set = 0, full = 0, response = 0, control = 0;
     unsigned under = 0, queued = 0, overlaps = 0, holds = 0;
@@ -82,6 +82,9 @@ public:
             check(busy, "orphan completion");
             if (s2_hit) ++st.overlaps;
         }
+        // Count every cycle a second miss cannot transfer, including the
+        // last request's wait when the CPU no longer offers another request.
+        if (new_miss && busy) ++st.wait_mshr;
         if (valid && !ready) {
             if (resp_valid && !resp_ready) ++st.response;
             else if (new_miss && busy) ++st.full;

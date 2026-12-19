@@ -223,14 +223,21 @@ int main(int argc, char** argv) {
         auto s = tb.run(workload(seed, count, name), !bench);
         tb.check(tb.mem.reads - reads == count - s.hits && tb.mem.writes - writes == s.writes,
                  "AXI transaction totals");
+        // Fixed-latency model: hit=1, clean miss=26, dirty victim costs
+        // another 24. Only waiting for the MSHR and hit priority add delay.
+        if (bench) {
+            uint64_t service = s.hits + 26ull * s.reads + 24ull * s.writes;
+            tb.check(s.latency == service + s.wait_mshr + s.overlaps,
+                     "unexplained benchmark latency");
+        }
         tb.finish();  // Excluded from all reported metrics.
         std::printf("%s PASS %s cycles=%llu hits=%u (%.2f%%) latency=%.3f req/cycle=%.6f "
                     "writes=%u under=%u queued=%u bank=%u set=%u full=%u control=%u "
-                    "response=%u tail=%llu memory match\n",
+                    "response=%u tail=%llu wait_mshr=%llu hit_priority=%u memory match\n",
                     bench ? "P20" : "P19", name.c_str(), (unsigned long long)s.cycles, s.hits,
                     100.0 * s.hits / count, double(s.latency) / count, double(count) / s.cycles,
                     s.writes, s.under, s.queued, s.bank, s.same_set, s.full, s.control,
-                    s.response, (unsigned long long)s.tail);
+                    s.response, (unsigned long long)s.tail, (unsigned long long)s.wait_mshr, s.overlaps);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL seed=%u count=%u: %s\n", seed, count, e.what());
         return 1;

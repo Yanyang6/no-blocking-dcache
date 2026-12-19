@@ -92,3 +92,20 @@ bench-v1:
 	@set -e; for workload in hot stream conflict random mixed; do \
 		build/v1/dcache_top/trace-0/Vdcache_top $(SEED) $(COUNT) $$workload; \
 	done
+
+# Use the unmodified P12 driver and RTL in an isolated build tree.
+V0_REV := b839349c6f5b813827820c99ac4a809613855953
+V0_DIR := build/baseline-$(V0_REV)
+.PHONY: test-v0 bench-v0 compare-v1
+$(V0_DIR)/Makefile:
+	@mkdir -p $(V0_DIR)
+	git archive $(V0_REV) Makefile rtl testbench | tar -x -C $(V0_DIR)
+
+test-v0 bench-v0: $(V0_DIR)/Makefile
+	$(MAKE) -C $(V0_DIR) $@
+
+compare-v1:
+	@mkdir -p build/v1
+	$(MAKE) bench-v0 > build/v1/baseline.log
+	$(MAKE) bench-v1 > build/v1/bench.log
+	python3 testbench/compare.py build/v1/baseline.log build/v1/bench.log
