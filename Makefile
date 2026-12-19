@@ -64,3 +64,7 @@ test-tag:
 
 test-data:
 	$(MAKE) run TOP=dcache_data_array
+
+.PHONY: test-axi
+test-axi:
+	$(MAKE) run TOP=axi4_line_controller
