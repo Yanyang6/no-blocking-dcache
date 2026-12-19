@@ -1,6 +1,6 @@
 # V0 RTL 阅读指南
 
-按问题查表，或沿一次访存往下读。每篇开头都能直接跳到源码、独立测试和对应的 Make 目标。命令在仓库根目录执行。
+每篇先画硬件、列操作，再分组讲端口，最后按 RTL 顺序拆解代码。点代码块上方的行号可回到原文件。每篇开头都能直接跳到源码、独立测试和对应的 Make 目标。命令在仓库根目录执行。
 
 | 阶段 | 讲解 | 适合查什么 |
 |---|---|---|
@@ -12,6 +12,12 @@
 | P6 | [dcache_data_array](dcache_data_array.md) | Set 和 Bank 怎么找？为什么读口有两个 Bank 号？ |
 | P7 | [axi4_line_controller](axi4_line_controller.md) | AW 和 W 谁先发？第 8 拍之后为何还不能释放缓冲？ |
 | P8 | [dcache_miss_handler](dcache_miss_handler.md) | 写回旧行、安装新行和 CPU 响应分别在哪一拍？ |
+
+## 看波形时直接跳转
+
+- [连续 Load 读错 Bank](dcache_data_array.md#bank) · [同 Bank 冲突](dcache_data_array.md#conflict)
+- [R 通道有空拍](axi4_line_controller.md#read) · [AW 和 W 完成时间不同](axi4_line_controller.md#write)
+- [Store 合并错字节](dcache_miss_handler.md#store) · [从 S2 移交到 CPU 响应的逐拍时序](dcache_miss_handler.md#timing)
 
 ## 跟一次请求读源码
 
