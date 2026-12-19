@@ -8,3 +8,4 @@ rtl/dcache_data_array.sv
 rtl/axi4_line_controller.sv
 rtl/dcache_miss_handler.sv
 rtl/dcache_core.sv
+rtl/dcache_top.sv

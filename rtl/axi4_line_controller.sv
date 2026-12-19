@@ -194,5 +194,8 @@ module axi4_line_controller
     assert property (bvalid_i && bready_o |-> bid_i == wr_q.id && aw_done_q && w_done_q);
     assert property (rd_resp_valid_o && !rd_resp_ready_i |=> rd_resp_valid_o && $stable(rd_resp_o));
     assert property (wr_resp_valid_o && !wr_resp_ready_i |=> wr_resp_valid_o && $stable(wr_resp_o));
+`else
+    // One outstanding burst in V0. Response IDs are checked by SVA only.
+    wire unused_ids = ^{rid_i, bid_i};
 `endif
 endmodule
