@@ -1,4 +1,4 @@
-// V0 owns the arrays from miss handoff until CPU response acceptance.
+// V1 single MSHR. Independent hits may proceed while memory is busy.
 module dcache_miss_handler
     import dcache_pkg::*;
 (
@@ -8,6 +8,8 @@ module dcache_miss_handler
     output logic      miss_ready_o,
     input  cpu_req_t  miss_req_i,
     output logic      busy_o,
+    output logic      s1_block_o,
+    input  logic      completion_grant_i,
     output logic      resp_valid_o,
     input  logic      resp_ready_i,
     output cpu_resp_t resp_o,
@@ -52,6 +54,14 @@ module dcache_miss_handler
     logic error_q;
     bank_t bank;
 
+    // Stop new lookups as soon as a terminal response is offered. A hit
+    // already in S2 retires first, even if the CPU stalls for several cycles.
+    logic write_fault, completion_pending;
+    assign write_fault = state_q == WB_WAIT && wr_resp_valid_i && wr_resp_i.error;
+    assign completion_pending = write_fault || (state_q == REFILL_WAIT && rd_resp_valid_i);
+    assign s1_block_o = state_q == SELECT || state_q == VICTIM_READ ||
+                        state_q == WB_REQ || state_q == RESP || completion_pending;
+
     assign busy_o = state_q != IDLE;
     assign miss_ready_o = rst_n_i && !busy_o;
     assign resp_valid_o = rst_n_i && state_q == RESP;
@@ -72,10 +82,11 @@ module dcache_miss_handler
     assign wr_req_valid_o = rst_n_i && state_q == WB_REQ;
     assign wr_req_o = '{addr: {victim_tag_q, index_o, {OFFSET_WIDTH{1'b0}}},
                         id: '0, data: victim_data_i};
-    assign wr_resp_ready_o = rst_n_i && state_q == WB_WAIT;
+    assign wr_resp_ready_o = rst_n_i && state_q == WB_WAIT &&
+                             (!write_fault || completion_grant_i);
     assign rd_req_valid_o = rst_n_i && state_q == REFILL_REQ;
     assign rd_req_o = '{addr: get_line_addr(req_q.addr), id: '0};
-    assign rd_resp_ready_o = rst_n_i && state_q == REFILL_WAIT;
+    assign rd_resp_ready_o = rst_n_i && state_q == REFILL_WAIT && completion_grant_i;
 
     // Consume the controller's buffer directly on the successful refill edge.
     assign install_o = rd_resp_ready_o && rd_resp_valid_i && !rd_resp_i.error;
@@ -111,12 +122,12 @@ module dcache_miss_handler
                 end
                 VICTIM_READ: state_q <= WB_REQ;
                 WB_REQ: if (wr_req_ready_i) state_q <= WB_WAIT;
-                WB_WAIT: if (wr_resp_valid_i) begin
+                WB_WAIT: if (wr_resp_valid_i && wr_resp_ready_o) begin
                     error_q <= wr_resp_i.error;
                     state_q <= wr_resp_i.error ? RESP : REFILL_REQ;
                 end
                 REFILL_REQ: if (rd_req_ready_i) state_q <= REFILL_WAIT;
-                REFILL_WAIT: if (rd_resp_valid_i) begin
+                REFILL_WAIT: if (rd_resp_valid_i && rd_resp_ready_o) begin
                     error_q <= rd_resp_i.error;
                     if (!req_q.write && !rd_resp_i.error)
                         resp_data_q <= get_word(rd_resp_i.data, bank);
@@ -130,6 +141,10 @@ module dcache_miss_handler
 `ifndef SYNTHESIS
     default clocking cb @(posedge clk_i); endclocking
     default disable iff (!rst_n_i);
+    assert property (completion_pending && !completion_grant_i |=>
+                     $stable(state_q) && !resp_valid_o);
+    assert property (install_o |-> completion_grant_i && s1_block_o);
+    assert property (resp_valid_o |-> s1_block_o && busy_o);
     assert property (state_q == SELECT && valid_i[selected_way] && dirty_i[selected_way]
                      |=> line_read_en_o);
     assert property (wr_req_valid_o && !wr_req_ready_i |=> wr_req_valid_o && $stable(wr_req_o));
@@ -140,7 +155,7 @@ module dcache_miss_handler
     assert property (install_o |=> resp_valid_o && !resp_o.error && !install_o);
     assert property (resp_valid_o && !resp_ready_i |=> resp_valid_o && $stable(resp_o));
 `else
-    // V0 has only one outstanding transaction. IDs are checked only by SVA.
+    // V1 has only one outstanding transaction. IDs are checked only by SVA.
     wire unused_ids = ^{rd_resp_i.id, wr_resp_i.id};
 `endif
 endmodule

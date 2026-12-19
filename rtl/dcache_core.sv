@@ -38,6 +38,7 @@ module dcache_core
     logic hit_valid, hit_fire, store_fire;
     cpu_resp_t hit_resp;
 
+    logic s1_block;
     logic miss_valid, miss_ready, miss_busy, miss_resp_valid;
     cpu_resp_t miss_resp;
     index_t miss_index, update_index;
@@ -73,7 +74,7 @@ module dcache_core
     // A miss cannot be replaced by a new S1 request even on its handoff edge.
     // A bank conflict blocks only the incoming load, never the retiring store.
     assign bank_conflict = store_fire && req_valid_i && !req_i.write && s1_bank == s2_bank;
-    assign req_ready_o = rst_n_i && !miss_busy && (!s2_valid_q || hit_fire) && !bank_conflict;
+    assign req_ready_o = rst_n_i && !miss_busy && !s1_block && (!s2_valid_q || hit_fire) && !bank_conflict;
     assign s1_fire = req_valid_i && req_ready_o;
 
     always_ff @(posedge clk_i) begin
@@ -151,6 +152,8 @@ module dcache_core
         .miss_ready_o    (miss_ready),
         .miss_req_i      (s2_req_q),
         .busy_o          (miss_busy),
+        .s1_block_o      (s1_block),
+        .completion_grant_i (!hit_valid),
         .resp_valid_o    (miss_resp_valid),
         .resp_ready_i    (resp_ready_i),
         .resp_o          (miss_resp),

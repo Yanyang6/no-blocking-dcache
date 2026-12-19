@@ -12,7 +12,7 @@ int main() {
     unsigned cycle = 0, seq = 0, writes = 0, installs = 0, errors = 0;
     auto check = [&](bool ok, const char* why) {
         if (!ok) {
-            std::fprintf(stderr, "P8 txn=%u cycle=%u: %s\n", seq, cycle, why);
+            std::fprintf(stderr, "P14 txn=%u cycle=%u: %s\n", seq, cycle, why);
             std::exit(1);
         }
     };
@@ -67,7 +67,7 @@ int main() {
         uint32_t wb_addr = (d.tags_i[victim] << 11) | (set << 5);
         int read_at = -1, write_at = -1, refill_at = -1;
         unsigned write_delay = rng() % 6, read_delay = rng() % 6;
-        unsigned stalls = 0;
+        unsigned stalls = 0, denied = 0;
         bool wrote = false, refilled = false, done = false;
         for (int t = 0; t < 128 && !done; ++t) {
             ++cycle;
@@ -78,11 +78,23 @@ int main() {
             d.wr_resp_i = wb_error;
             d.rd_resp_valid_i = refill_at >= 0 && !refilled && t > refill_at + int(read_delay);
             put_read_response(d.rd_resp_i, d.rd_resp_valid_i ? line : Line{}, 0, rd_error);
+            // Hold every terminal response for three clocks. A successful
+            // write must still advance to refill without a completion grant.
+            bool terminal = d.rd_resp_valid_i || (d.wr_resp_valid_i && wb_error);
+            d.completion_grant_i = denied >= 3;
             d.resp_ready_i = stalls >= 3;
             for (unsigned i = 0; i < 8; ++i)
                 d.victim_data_i[i] = read_at >= 0 ? old[i] : 0;
             sim.step(false);
             check(d.busy_o == (t != 0) && d.miss_ready_o == (t == 0), "busy");
+            bool block = t == 1 || (wb && t >= 2 && write_at < 0) ||
+                         terminal || refilled || (wrote && wb_error);
+            check(d.s1_block_o == block, "S1 block window");
+            if (d.wr_resp_valid_i)
+                check(d.wr_resp_ready_o == (!wb_error || denied >= 3), "write grant");
+            if (d.rd_resp_valid_i)
+                check(d.rd_resp_ready_o == (denied >= 3), "read grant");
+            if (terminal && !d.completion_grant_i) ++denied;
             if (t) check(d.index_o == set, "index");
             if (t >= 2) check(d.victim_way_o == victim, "invalid priority / PLRU");
             if (d.line_read_en_o) {
@@ -126,10 +138,10 @@ int main() {
             sim.step(true);
             for (int i = 0; i < 3; ++i) d.miss_req_i[i] = 0;
         }
-        check(done && !d.busy_o && wrote == wb && refilled == !wb_error, "completion");
+        check(denied == 3 && done && !d.busy_o && wrote == wb && refilled == !wb_error, "completion");
         errors += error;
     }
     check(installs + errors == seq, "install count");
-    std::printf("P8 Miss: %u transactions, %u writebacks, %u installs, %u errors PASS\n",
+    std::printf("P14 Miss: %u transactions, %u writebacks, %u installs, %u errors PASS\n",
                 seq, writes, installs, errors);
 }
