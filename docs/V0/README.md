@@ -12,16 +12,18 @@
 | P6 | [dcache_data_array](dcache_data_array.md) | Set 和 Bank 怎么找？为什么读口有两个 Bank 号？ |
 | P7 | [axi4_line_controller](axi4_line_controller.md) | AW 和 W 谁先发？第 8 拍之后为何还不能释放缓冲？ |
 | P8 | [dcache_miss_handler](dcache_miss_handler.md) | 写回旧行、安装新行和 CPU 响应分别在哪一拍？ |
+| P9 | [dcache_core](dcache_core.md) | S2 如何保持响应？什么时候可以同时接收下一笔请求？ |
 
 ## 看波形时直接跳转
 
 - [连续 Load 读错 Bank](dcache_data_array.md#bank) · [同 Bank 冲突](dcache_data_array.md#conflict)
 - [R 通道有空拍](axi4_line_controller.md#read) · [AW 和 W 完成时间不同](axi4_line_controller.md#write)
 - [Store 合并错字节](dcache_miss_handler.md#store) · [从 S2 移交到 CPU 响应的逐拍时序](dcache_miss_handler.md#timing)
+- [S2 响应反压](dcache_core.md#hold) · [Store 和 Load 争用 Bank](dcache_core.md#conflict) · [Miss 移交](dcache_core.md#miss)
 
 ## 跟一次请求读源码
 
-取地址 `0x8000_00A8`，它在 Set 5、Bank 2。以下是 V0 设计中的连接关系，目前已有公共包和 7 个模块。S1/S2 控制和顶层接线留给 P9/P10。
+取地址 `0x8000_00A8`，它在 Set 5、Bank 2。以下是 V0 设计中的连接关系，P9 已实现 S1/S2 和 Miss 控制，P10 将在顶层连接 Core 和 P7。
 
 ```text
                    S1 发起 Load

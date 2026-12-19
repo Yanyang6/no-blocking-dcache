@@ -139,5 +139,8 @@ module dcache_miss_handler
     assert property (wr_resp_ready_o && wr_resp_valid_i && wr_resp_i.error |=> resp_valid_o && resp_o.error);
     assert property (install_o |=> resp_valid_o && !resp_o.error && !install_o);
     assert property (resp_valid_o && !resp_ready_i |=> resp_valid_o && $stable(resp_o));
+`else
+    // V0 has only one outstanding transaction. IDs are checked only by SVA.
+    wire unused_ids = ^{rd_resp_i.id, wr_resp_i.id};
 `endif
 endmodule

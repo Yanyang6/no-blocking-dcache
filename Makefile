@@ -72,3 +72,7 @@ test-axi:
 .PHONY: test-miss
 test-miss:
 	$(MAKE) run TOP=dcache_miss_handler
+
+.PHONY: test-core
+test-core:
+	$(MAKE) run TOP=dcache_core
