@@ -35,6 +35,15 @@ Core 种子为 9、1、42、1234、20261219。整机种子为 12、1、42、1234
 
 例如 A 缺失、B 命中、C 缺失。B 必须早于 A 返回，C 在 S2 等待，A 的 CPU 响应握手后 C 才能移交。检查器同时核对请求准入和返回次序。长延迟定向测试让 128 笔同一热行的 Store 跟随一笔异组 Miss，触发 ID 回绕和 Refill 与 Hit 竞争，保证安装有机会完成。
 
+### DPI-C 性能采样
+
+Core 和 Top 仿真通过 [bind 监视器](../testbench/monitors/dcache_perf.sv) 在每个非复位上升沿采样一次。[DPI-C 回调](../testbench/monitors/dcache_perf.cc) 保存该拍信号，Scoreboard 在 `sim.step(true)` 返回后检查采样次数，并逐项对照独立预测。[Stats](../testbench/include/dcache_perf.h) 使用实测值计数。当前每个仿真进程运行一个 Core。
+
+- `hits` 统计 `hit_fire`，同时满足 `miss_busy` 时计入 `under`。反压期间不会重复计算命中。
+- `miss_valid && miss_busy` 连续成立的第一拍计一次 `queued`，每拍都计入 `wait_mshr`。
+- `hit_priority` 统计 `completion_pending && hit_valid` 持续的拍数，包括 Hit 被 CPU 反压的周期。
+- 请求延迟、AXI 读写事务数仍按接口握手统计。五组基准的所有输出指标均与改造前的 V1 提交 `1e70507` 一致。
+
 ## P20 实测
 
 每组从空 Cache 启动，50000 笔，种子 12。128 KiB 内存初值种子 123。CPU 连续提交，始终接收响应。AXI 地址和写数据无随机反压，读首拍与 B 响应各等待 12 个空拍，8 个 R 连续传输。两版排除复位、定向预热和末尾强制替换。

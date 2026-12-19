@@ -9,6 +9,9 @@ VIEWER    ?= gtkwave
 TB        ?= testbench/tests/$(TOP).cc
 OUT       := build/v1/$(TOP)/trace-$(TRACE)
 FLAGS     := --top-module $(TOP) --assert -Wall -f rtl/files.f $(EXTRA_FLAGS)
+ifneq ($(filter dcache_core dcache_top,$(TOP)),)
+PERF_SRC := testbench/monitors/dcache_perf.sv testbench/monitors/dcache_perf.cc
+endif
 ifeq ($(TOP),smoke)
 FLAGS     += testbench/tests/smoke.sv
 endif
@@ -22,7 +25,7 @@ lint:
 
 build:
 	@mkdir -p $(OUT)
-	$(VERILATOR) --cc --exe --build -j $(JOBS) $(FLAGS) --Mdir $(OUT) \
+	$(VERILATOR) --cc --exe --build -j $(JOBS) $(FLAGS) $(abspath $(PERF_SRC)) --Mdir $(OUT) \
 		-CFLAGS "-I$(CURDIR)/testbench/include" $(abspath $(TB)) $(abspath $(wildcard testbench/src/*.cc))
 
 run: build

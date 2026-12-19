@@ -89,6 +89,7 @@ public:
             }
             if (d.req_valid_i && d.req_ready_o) ++next;
             sim.step(true);
+            sample_perf(st);
         }
         finish_run(st, trace.size());
         return st;

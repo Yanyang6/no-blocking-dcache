@@ -104,6 +104,7 @@ public:
             }
             if (d.req_valid_i && d.req_ready_o) ++next;
             sim.step(true);
+            sample_perf(st);
         }
         finish_run(st, requests.size());
         check(!d.resp_valid_o && bus == Bus::Idle && d.req_ready_o, "not drained");

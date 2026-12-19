@@ -1,17 +1,10 @@
 #pragma once
 
 #include "cache_reference.h"
+#include "dcache_perf.h"
 #include <cstdio>
 #include <deque>
 #include <stdexcept>
-
-struct Stats {
-    uint64_t cycles = 0, latency = 0, tail = 0, wait_mshr = 0;
-    unsigned hits = 0, reads = 0, writes = 0, completed = 0;
-    unsigned bank = 0, same_set = 0, full = 0, response = 0, control = 0;
-    unsigned under = 0, queued = 0, overlaps = 0, holds = 0;
-    uint32_t last_write = 0;
-};
 
 // Predict response order from original request addresses, the reference
 // cache and externally observed memory handshakes. No DUT internals needed.
@@ -29,6 +22,7 @@ class Scoreboard {
     unsigned next_id = 0;
     uint64_t allocated = 0;
     bool responding = false;
+    PerfSample predicted{};
 
 public:
     Reference ref;
@@ -78,30 +72,17 @@ public:
         check(ready == allow, "CPU admission");
         check(!(responding && s2_hit) && resp_valid == (s2_hit || responding),
               "response timing");
-        if (terminal) {
-            check(busy, "orphan completion");
-            if (s2_hit) ++st.overlaps;
-        }
-        // Count every cycle a second miss cannot transfer, including the
-        // last request's wait when the CPU no longer offers another request.
-        if (new_miss && busy) ++st.wait_mshr;
-        if (valid && !ready) {
-            if (resp_valid && !resp_ready) ++st.response;
-            else if (new_miss && busy) ++st.full;
-            else if (same) ++st.same_set;
-            else if (conflict) ++st.bank;
-            else ++st.control;
-        }
+        if (terminal) check(busy, "orphan completion");
+        predicted = {s2_hit && retiring, new_miss, busy, terminal && s2_hit,
+                     same, conflict, valid && !ready, resp_valid && !resp_ready};
         if (resp_valid) {
             check(int(resp_id) == (s2_hit ? s2 : mshr), "wrong CPU ID");
             auto& x = slots[resp_id];
             check(data == x.expected.word && error == x.error, "CPU data/error");
-            if (!resp_ready) ++st.holds;
-            else {
+            if (resp_ready) {
                 ++st.completed;
                 st.latency += cycle - x.issued;
                 if (s2_hit) {
-                    if (busy) ++st.under;
                     s2 = -1;
                 } else {
                     mshr = -1;
@@ -127,11 +108,25 @@ public:
             history.push_back(slots[s2]);
             if (history.size() > 16) history.pop_front();
             do { next_id = (next_id + 1) % 16; } while (int(next_id) == mshr);
-            st.hits += expected.hit;
-            if (busy && !expected.hit) ++st.queued;
         }
         if (!valid) ++st.tail;
         return retiring && !s2_hit;
+    }
+
+    // Only compare after the edge. Never feed DUT internals into prediction.
+    void sample_perf(Stats& st) {
+        check(dpi::sample_count == 1, "expected one DPI sample per cycle");
+        dpi::sample_count = 0;
+        const auto& observed = dpi::observed;
+        check(observed.hit == predicted.hit, "DPI hit_fire");
+        check(observed.miss == predicted.miss, "DPI miss_valid");
+        check(observed.busy == predicted.busy, "DPI miss_busy");
+        check(observed.priority_wait == predicted.priority_wait, "DPI hit priority");
+        check(observed.same_set == predicted.same_set, "DPI set conflict");
+        check(observed.bank == predicted.bank, "DPI bank conflict");
+        check(observed.stall == predicted.stall && observed.hold == predicted.hold,
+              "DPI CPU backpressure");
+        st.count(observed);
     }
 
     void finish_run(const Stats& st, size_t count) const {
