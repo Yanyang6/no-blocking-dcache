@@ -3,3 +3,5 @@ rtl/dcache_pkg.sv
 rtl/sram_1rw.sv
 rtl/dcache_plru.sv
 rtl/dcache_metadata.sv
+rtl/dcache_tag_array.sv
+rtl/dcache_data_array.sv

@@ -1,4 +1,4 @@
-# SystemVerilog 语法速查 · V0 P1～P4
+# SystemVerilog 语法速查 · V0 P1～P6
 
 ## 声明与赋值
 
@@ -19,6 +19,15 @@
 | `'{default: '0}` | 将数组或结构体的各成员全部清零 |
 | `assign` / `always_comb` | 连续赋值 / 组合逻辑过程，过程内通常用阻塞赋值 `=` |
 | `always_ff @(posedge clk_i)` | 上升沿更新，寄存器用非阻塞赋值 `<=`，未赋值的位保持原值 |
+
+## 模块实例与生成循环
+
+| 语法 | 含义 |
+|---|---|
+| `for (genvar w = 0; w < NUM_WAYS; w++) begin : gen_way` | 展开时每轮生成一个具名层次，每层可实例化独立 SRAM |
+| `sram_1rw #(.DEPTH(NUM_SETS)) u_tag (...);` | 按名称覆盖参数并实例化模块 |
+| `.clk_i` / `.addr_i(index)` | 同名端口简写 / 将端口 addr_i 连接到信号 index |
+| `word_t bank_data [0:NUM_WAYS-1][0:NUM_BANKS-1]` | 两个 unpacked 维度，按 Way、Bank 索引一个 Word |
 
 ## 位切片与硬件
 

@@ -57,3 +57,10 @@ test-plru:
 
 test-metadata:
 	$(MAKE) run TOP=dcache_metadata
+
+.PHONY: test-tag test-data
+test-tag:
+	$(MAKE) run TOP=dcache_tag_array
+
+test-data:
+	$(MAKE) run TOP=dcache_data_array
