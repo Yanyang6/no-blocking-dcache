@@ -68,3 +68,7 @@ test-data:
 .PHONY: test-axi
 test-axi:
 	$(MAKE) run TOP=axi4_line_controller
+
+.PHONY: test-miss
+test-miss:
+	$(MAKE) run TOP=dcache_miss_handler

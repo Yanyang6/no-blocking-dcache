@@ -6,3 +6,4 @@ rtl/dcache_metadata.sv
 rtl/dcache_tag_array.sv
 rtl/dcache_data_array.sv
 rtl/axi4_line_controller.sv
+rtl/dcache_miss_handler.sv

@@ -1,4 +1,4 @@
-# SystemVerilog 语法速查 · V0 P1～P6
+# SystemVerilog 语法速查 · V0 P1～P8
 
 ## 声明与赋值
 
@@ -74,3 +74,19 @@ update_en_i |=> tree_q[$past(update_index_i)].root != $past(update_way_i[1])
 Way 2 编码为 `2'b10`。高位 `[1]` 为 1，根节点向右走。低位 `[0]` 为 0，下一层向左走。
 
 若 N 拍访问 Set 5 的 Way 2，N+1 拍应检查 `tree_q[5].root == 0`。两个 `$past` 分别取旧组号和旧方向，root 读当前值。
+
+## P5～P8 写法索引
+
+| 源码 | 写法 | 作用 |
+|---|---|---|
+| [P5 Tag](../rtl/dcache_tag_array.sv) | `way_t'(w)` | 把生成循环的常量转成 2 bit Way 编号 |
+| [P6 Data](../rtl/dcache_data_array.sv) | `bank_data[w][s2_bank_i]` | w 在展开时确定，S2 Bank 在运行时选取同步读结果 |
+| [P7 AXI](../rtl/axi4_line_controller.sv) | `typedef enum logic [1:0] {…} read_state_t;` | 声明 2 bit 枚举状态类型 |
+| P7 | `unique case (state_q)` | 要求分支互斥，无 default 时也检查遗漏 |
+| P7 | `8'(expr)` | 将表达式调整为 8 bit，保留原有符号属性 |
+| P7 | `aw_done_q \|\| aw_fire` | 已完成或本拍握手，避免等寄存器更新后再跳转 |
+| P7、P8 | `default clocking` / `default disable iff` | 为模块内并发断言统一指定采样时钟和禁用条件 |
+| [P8 Miss](../rtl/dcache_miss_handler.sv) | `'{id: …, rdata: …, error: …}` | 按字段名构造结构体 |
+| P8 | `{OFFSET_WIDTH{1'b0}}` | 重复拼接 0，补齐写回地址低位 |
+| P8 | `for (int w = NUM_WAYS-1; w >= 0; w--)` | 倒序遍历，用阻塞赋值让最低编号的无效 Way 最后覆盖结果。w 要用有符号类型 |
+| P8 | `install_data_o = rd_resp_i.data;` | 组合块先给整行默认值，再覆盖掩码选中的字节，未选中字节保留填充数据 |
