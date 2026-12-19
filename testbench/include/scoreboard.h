@@ -106,7 +106,7 @@ public:
                 }
             }
         }
-        if (terminal && !s2_hit) responding = true;
+        if (terminal && !resp_valid) responding = true;
         // A retiring miss cannot accept the next miss on the same edge.
         if (new_miss && !busy) {
             mshr = s2;

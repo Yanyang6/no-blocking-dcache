@@ -174,6 +174,13 @@ int main(int argc, char** argv) try {
     tb.check(write_fault.overlaps == 6 && write_fault.under == 1 && !write_fault.reads,
              "failed writeback vs held hit");
 
+    // A installs in Way 0 of a different set while C is frozen in S2.
+    // C must still write back the original Way 0 tag and all eight words.
+    auto dirty_c = tb.run({{BASE + 352}, {BASE + 64}, {victim_set + 4 * STRIDE}},
+                          false, Fault::None, 0, 4);
+    tb.check(dirty_c.queued == 1 && dirty_c.writes == 1 &&
+             dirty_c.last_write == victim_set, "lost frozen victim tag");
+
     std::mt19937 gen(seed + 1);
     std::vector<Request> random;
     for (int i = 0; i < 20000; ++i) {

@@ -7,7 +7,7 @@ JOBS      ?= 4
 VERILATOR ?= verilator
 VIEWER    ?= gtkwave
 TB        ?= testbench/tests/$(TOP).cc
-OUT       := build/$(TOP)/trace-$(TRACE)
+OUT       := build/v1/$(TOP)/trace-$(TRACE)
 FLAGS     := --top-module $(TOP) --assert -Wall -f rtl/files.f $(EXTRA_FLAGS)
 ifeq ($(TOP),smoke)
 FLAGS     += testbench/tests/smoke.sv
@@ -31,7 +31,7 @@ run: build
 # Test drivers write wave.fst when VM_TRACE is enabled.
 wave:
 	$(MAKE) run TRACE=1
-	$(VIEWER) build/$(TOP)/trace-1/wave.fst
+	$(VIEWER) build/v1/$(TOP)/trace-1/wave.fst
 
 clean:
 	rm -rf build
@@ -48,7 +48,7 @@ test-pkg:
 .PHONY: test-sram
 test-sram:
 	$(MAKE) run TOP=sram_1rw
-	$(MAKE) run TOP=sram_1rw OUT=build/sram_1rw/tag-$(TRACE) \
+	$(MAKE) run TOP=sram_1rw OUT=build/v1/sram_1rw/tag-$(TRACE) \
 		EXTRA_FLAGS="-GDATA_WIDTH=21 -GMASK_WIDTH=1 -CFLAGS -DTAG_SRAM"
 
 .PHONY: test-plru test-metadata
@@ -77,18 +77,18 @@ test-miss:
 test-core:
 	$(MAKE) run TOP=dcache_core
 
-.PHONY: test-top test-v0
+.PHONY: test-top test-v1
 test-top:
 	$(MAKE) run TOP=dcache_top
 
-test-v0: test-pkg test-sram test-plru test-metadata test-tag test-data test-axi test-miss test-core test-top
+test-v1: test-pkg test-sram test-plru test-metadata test-tag test-data test-axi test-miss test-core test-top
 
 # Each workload starts with a fresh DUT, AXI memory and reference model.
 SEED ?= 12
 COUNT ?= 50000
-.PHONY: bench-v0
-bench-v0:
+.PHONY: bench-v1
+bench-v1:
 	$(MAKE) build TOP=dcache_top TRACE=0
 	@set -e; for workload in hot stream conflict random mixed; do \
-		build/dcache_top/trace-0/Vdcache_top $(SEED) $(COUNT) $$workload; \
+		build/v1/dcache_top/trace-0/Vdcache_top $(SEED) $(COUNT) $$workload; \
 	done

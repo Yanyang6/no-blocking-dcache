@@ -1,6 +1,6 @@
 # V0 P11–P12 · 整机差分验证与性能基线
 
-[顶层 RTL](../../rtl/dcache_top.sv) · [测试驱动](../../testbench/tests/dcache_top.cc) · [参考模型](../../testbench/include/v0_reference.h) · [AXI 内存](../../testbench/include/axi_memory.h)
+[顶层 RTL](../../rtl/dcache_top.sv) · [测试驱动](../../testbench/tests/dcache_top.cc) · [参考模型](../../testbench/include/cache_reference.h) · [AXI 内存](../../testbench/include/axi_memory.h)
 
 ## P11 整机差分验证
 
