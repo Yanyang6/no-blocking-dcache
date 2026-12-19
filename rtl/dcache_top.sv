@@ -1,4 +1,4 @@
-// V0 cache boundary. All buffering belongs to the core or AXI controller.
+// V1 cache boundary. All buffering belongs to the core or AXI controller.
 module dcache_top
     import dcache_pkg::*;
 (

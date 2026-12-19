@@ -36,6 +36,7 @@ module sram_1rw #(
         assert (DATA_WIDTH > 0 && MASK_WIDTH > 0 && DATA_WIDTH % MASK_WIDTH == 0);
     end
     // A stalled cache pipeline relies on disabled banks holding their output.
-    assert property (@(posedge clk_i) !en_i |=> $stable(rdata_o));
+    // A frozen second miss relies on held tags through another set's fill.
+    assert property (@(posedge clk_i) (!en_i || we_i) |=> $stable(rdata_o));
 `endif
 endmodule

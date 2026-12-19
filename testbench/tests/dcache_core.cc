@@ -1,65 +1,24 @@
 #include "Vdcache_core.h"
 #include "line_io.h"
+#include "scoreboard.h"
 #include "unit_sim.h"
-#include <cstdio>
 #include <cstdlib>
 #include <random>
-#include <vector>
 
-constexpr uint32_t BASE = 0x80000000u;
-constexpr unsigned BYTES = 128 * 1024;
-constexpr unsigned STRIDE = 64 * 32;  // Same set, different tag.
+constexpr unsigned STRIDE = 64 * 32;
 enum class Fault { None, Writeback, Refill };
 
-struct Request {
-    uint32_t addr;
-    uint32_t data = 0;
-    unsigned mask = 0;  // The generator uses zero only for loads.
-    bool store() const { return mask != 0; }
-};
-
-struct Stats {
-    unsigned reads = 0, writes = 0, conflicts = 0, holds = 0, completed = 0;
-    uint32_t last_write = 0;
-};
-
-class CoreTest {
+class CoreTest : public Scoreboard {
     UnitSim<Vdcache_core> sim;
     Vdcache_core& d = sim.dut;
     std::mt19937 rng;
-    std::vector<Line> golden, memory;
-    unsigned cycle = 0, sequence = 0;
-    Request current{};
-    unsigned id = 0;
-
-    void drive(const Request& req) {
-        // Packed cpu_req_t, low bits first: mask, data, write, address, ID.
-        d.req_i[0] = (req.data << 4) | req.mask;
-        d.req_i[1] = (req.addr << 5) | (unsigned(req.store()) << 4) | (req.data >> 28);
-        d.req_i[2] = ((sequence & 15) << 5) | (req.addr >> 27);
-    }
-
-    void check_response(bool error) {
-        auto& word = golden[(current.addr - BASE) / 32][(current.addr >> 2) & 7];
-        uint32_t expected = current.store() || error ? 0 : word;
-        check((d.resp_o >> 33) == id, "response ID");
-        check((d.resp_o & 1) == error, "error flag");
-        check(uint32_t(d.resp_o >> 1) == expected, "response word");
-        // At most one request is live. Commit before accepting a same-edge load.
-        if (d.resp_ready_i && current.store() && !error) {
-            for (unsigned i = 0; i < 4; ++i) {
-                if (!(current.mask & (1u << i))) continue;
-                uint32_t bits = 0xffu << (8 * i);
-                word = (word & ~bits) | (current.data & bits);
-            }
-        }
-    }
+    std::vector<Line> memory;
 
 public:
-    explicit CoreTest(unsigned seed) : rng(seed), golden(BYTES / 32) {
-        for (auto& line : golden)
-            for (auto& word : line) word = rng();
-        memory = golden;
+    explicit CoreTest(unsigned seed) : rng(seed), memory(BYTES / 32) {
+        for (auto& x : ref.bytes) x = rng();
+        for (unsigned i = 0; i < BYTES; i += 4)
+            memory[i / 32][i / 4 % 8] = ref.word(BASE + i);
         d.rst_n_i = 0;
         sim.step(false);
         sim.step(true);
@@ -67,30 +26,22 @@ public:
         d.rst_n_i = 1;
     }
 
-    void check(bool ok, const char* why) {
-        if (!ok) {
-            std::fprintf(stderr, "cycle=%u accepted=%u id=%u addr=%08x: %s\n",
-                         cycle, sequence, id, current.addr, why);
-            std::exit(1);
-        }
-    }
-
-    // Stream requests without bubbles. Fault tests issue a single failing miss.
+    // Only the first request of a fault trace fails. Other requests are hits.
     Stats run(const std::vector<Request>& requests, bool random = false,
-              Fault fault = Fault::None, unsigned hold = 0) {
-        Stats stats;
-        unsigned next = 0, issue = 0, delay = 0;
-        bool pending = false, miss = false, saw_write = false, saw_read = false;
+              Fault fault = Fault::None, unsigned hold = 0, unsigned latency = 0) {
+        Stats st;
+        unsigned next = 0, delay = 0;
         enum class Bus { Idle, Read, Write };
         Bus bus = Bus::Idle;
+        bool saw_write = false, saw_read = false, wb_done = false;
         uint32_t line_addr = 0;
         Line buffer{};
-        while (stats.completed < requests.size()) {
-            ++cycle;
-            check(!pending || cycle - issue < 256, "response timeout");
+        while (st.completed < requests.size()) {
             Request in = next < requests.size() ? requests[next] : Request{};
             d.req_valid_i = next < requests.size();
-            drive(in);
+            d.req_i[0] = (in.data << 4) | in.mask;
+            d.req_i[1] = (in.addr << 5) | (unsigned(in.store()) << 4) | (in.data >> 28);
+            d.req_i[2] = (id() << 5) | (in.addr >> 27);
             d.resp_ready_i = !hold && (!random || rng() % 4 != 0);
             d.rd_req_ready_i = bus == Bus::Idle && (!random || rng() % 3 != 0);
             d.wr_req_ready_i = bus == Bus::Idle && (!random || rng() % 3 != 0);
@@ -100,106 +51,86 @@ public:
             d.wr_resp_i = fault == Fault::Writeback;
             sim.step(false);
 
-            if (pending && cycle == issue + 1) miss = !d.resp_valid_o;
-            bool retire = d.resp_valid_o && d.resp_ready_i;
-            bool conflict = pending && !miss && retire && current.store() &&
-                            d.req_valid_i && !in.store() && ((current.addr ^ in.addr) & 28) == 0;
-            check(bool(d.req_ready_o) == (!pending || (!miss && retire && !conflict)),
-                  "S1 admission / S2 stall");
-            if (conflict) ++stats.conflicts;
-            if (d.resp_valid_o) {
-                check(pending && bus == Bus::Idle, "unexpected response");
-                check(!miss || saw_read || (saw_write && fault == Fault::Writeback),
-                      "miss completed without memory response");
-                check_response(fault != Fault::None);
-                if (!d.resp_ready_i) {
-                    ++stats.holds;
-                    if (hold) --hold;
-                }
-            }
-
-            // Check the whole outgoing line even in cycles with request backpressure.
-            if (d.wr_req_valid_o || d.rd_req_valid_o) {
-                check(pending && miss && bus == Bus::Idle && !d.resp_valid_o, "line ownership");
-                check(!(d.wr_req_valid_o && d.rd_req_valid_o), "overlapping line requests");
-            }
+            bool terminal = d.rd_resp_valid_i || (d.wr_resp_valid_i && d.wr_resp_i);
+            bool waiting = d.wr_req_valid_o;
+            if (terminal) check((d.rd_resp_valid_i ? d.rd_resp_ready_o : d.wr_resp_ready_o)
+                                == !hit(), "completion grant");
+            if (d.wr_resp_valid_i && !d.wr_resp_i) check(d.wr_resp_ready_o, "write success stalled");
+            if (d.resp_valid_o && hold) --hold;
+            if (delay) --delay;
+            if (d.wr_req_valid_o || d.rd_req_valid_o)
+                check(bus == Bus::Idle && !(d.wr_req_valid_o && d.rd_req_valid_o),
+                      "overlapping line requests");
             if (d.wr_req_valid_o) {
-                check(!saw_read && !saw_write, "duplicate or late writeback");
+                const auto& e = owner().expected;
+                check(!saw_read && !saw_write && e.writeback, "unexpected writeback");
                 uint64_t header = (uint64_t(d.wr_req_o[9]) << 32) | d.wr_req_o[8];
-                uint32_t addr = header >> 3;
-                check(!(header & 7) && addr - BASE < BYTES && !(addr & 31), "write header");
-                check(((addr ^ current.addr) & 0x7e0) == 0 && addr != (current.addr & ~31u),
-                      "wrong victim set or tag");
+                check(header == line_header(e.victim, 0), "write header");
                 for (unsigned b = 0; b < 8; ++b)
-                    check(d.wr_req_o[b] == golden[(addr - BASE) / 32][b], "writeback data");
+                    check(d.wr_req_o[b] == ref.word(e.victim + b * 4), "write data");
                 if (d.wr_req_ready_i) {
-                    line_addr = stats.last_write = addr;
+                    line_addr = st.last_write = e.victim;
                     for (unsigned b = 0; b < 8; ++b) buffer[b] = d.wr_req_o[b];
                     bus = Bus::Write;
                     saw_write = true;
-                    ++stats.writes;
+                    ++st.writes;
+                    delay = random ? rng() % 8 : latency;
                 }
             }
             if (d.rd_req_valid_o) {
-                check(!saw_read && fault != Fault::Writeback, "invalid refill");
-                line_addr = current.addr & ~31u;
+                check(!saw_read && fault != Fault::Writeback &&
+                      wb_done == owner().expected.writeback, "invalid refill");
+                line_addr = owner().req.addr & ~31u;
                 check(d.rd_req_o == line_header(line_addr, 0), "refill header");
                 if (d.rd_req_ready_i) {
-                    buffer = memory[(line_addr - BASE) / 32];
+                    buffer = memory.at((line_addr - BASE) / 32);
                     bus = Bus::Read;
                     saw_read = true;
-                    ++stats.reads;
+                    ++st.reads;
+                    delay = random ? rng() % 8 : latency;
                 }
             }
-            if (delay) --delay;
-            if ((d.wr_req_valid_o && d.wr_req_ready_i) || (d.rd_req_valid_o && d.rd_req_ready_i))
-                delay = random ? rng() % 8 : 0;
             if (d.wr_resp_valid_i && d.wr_resp_ready_o) {
-                if (fault != Fault::Writeback) memory[(line_addr - BASE) / 32] = buffer;
+                if (!d.wr_resp_i) memory.at((line_addr - BASE) / 32) = buffer;
                 bus = Bus::Idle;
+                wb_done = true;
             }
             if (d.rd_resp_valid_i && d.rd_resp_ready_o) bus = Bus::Idle;
-            if (retire) {
-                ++stats.completed;
-                pending = false;
+            if (step(st, in, d.req_valid_i, d.req_ready_o, !next && fault != Fault::None,
+                     d.resp_valid_o, d.resp_ready_i, d.resp_o >> 33, uint32_t(d.resp_o >> 1),
+                     d.resp_o & 1, terminal, waiting)) {
+                check(bus == Bus::Idle && (saw_read || (wb_done && d.wr_resp_i)), "early CPU response");
+                saw_read = saw_write = wb_done = false;
             }
-            if (d.req_valid_i && d.req_ready_o) {
-                check(!pending, "lost CPU request");
-                current = in;
-                id = sequence++ & 15;
-                ++next;
-                issue = cycle;
-                pending = true;
-                saw_read = saw_write = miss = false;
-            }
+            if (d.req_valid_i && d.req_ready_o) ++next;
             sim.step(true);
         }
+        finish_run(st, requests.size());
         check(!d.resp_valid_o && bus == Bus::Idle && d.req_ready_o, "not drained");
-        return stats;
+        return st;
     }
 
     void finish() {
-        // Eight fresh tags per set push all old dirty lines to backing memory.
         std::vector<Request> flush;
         for (unsigned i = 0; i < 8 * 64; ++i)
             flush.push_back({BASE + BYTES / 2 + i * 32});
-        auto stats = run(flush, true);
-        check(stats.reads == flush.size(), "unexpected hit in reserved range");
-        check(golden == memory, "memory mismatch after eviction");
-        std::printf("P9 Core: %u requests, %u cycles, final memory match PASS\n", sequence, cycle);
+        check(run(flush, true).reads == flush.size(), "unexpected hit in reserved range");
+        for (unsigned i = 0; i < BYTES; i += 4)
+            check(ref.word(BASE + i) == memory[i / 32][i / 4 % 8], "memory mismatch");
+        std::printf("P18 Core: %llu cycles, final memory match PASS\n", (unsigned long long)cycle);
     }
 };
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     unsigned seed = argc > 1 ? std::strtoul(argv[1], nullptr, 0) : 9;
-    std::printf("P9 seed=%u\n", seed);
+    std::printf("P18 seed=%u\n", seed);
     CoreTest tb(seed);
     constexpr uint32_t a = BASE + 0xa0;
     auto cold = tb.run({{a}, {a + 4}, {a + 8}, {a + 12}, {a + 32}});
     tb.check(cold.reads == 2 && !cold.writes, "cold and consecutive load hits");
     auto hot = tb.run({{a, 0x12345678, 15}, {a + 2, 0x00ab0000, 4}, {a + 32},
                        {a}, {a, 0xabcd, 3}, {a + 4}, {a}}, false, Fault::None, 5);
-    tb.check(!hot.reads && hot.conflicts == 1 && hot.holds == 5, "store stall/parallel banks");
+    tb.check(!hot.reads && hot.bank == 1 && hot.holds == 5, "store stall/parallel banks");
     auto stalled = tb.run({{a}, {a + 12}}, false, Fault::None, 7);
     tb.check(!stalled.reads && stalled.holds == 7, "load hold");
 
@@ -222,6 +153,27 @@ int main(int argc, char** argv) {
     tb.check(failed_load.reads == 1 && !failed_load.writes, "clean refill fault");
     tb.check(tb.run({{BASE + 64}, {BASE + 68}}).reads == 1, "failed load installed");
 
+    // A misses in an empty set, B hits in a set with a different Valid
+    // vector, and C misses while A is still pending. B must return first.
+    auto abc = tb.run({{BASE + 96}, {a}, {BASE + 128}, {a}}, false, Fault::None, 0, 4);
+    tb.check(abc.under && abc.queued && abc.full, "hit-under-miss / frozen second miss");
+    auto same = tb.run({{a + 5 * STRIDE}, {a}});
+    tb.check(same.same_set && !same.under, "same set escaped");
+    // A one-cycle line response collides with an independently stalled hit.
+    for (auto fault : {Fault::None, Fault::Refill}) {
+        auto race = tb.run({{BASE + (fault == Fault::None ? 256u : 224u)},
+                            {BASE + 64, 0x12345678, 15}}, false, fault, 5);
+        tb.check(race.overlaps == 6 && race.under == 1, "refill vs held store hit");
+    }
+
+    constexpr uint32_t victim_set = BASE + 320;
+    for (unsigned i = 0; i < 4; ++i)
+        tb.run({{victim_set + i * STRIDE, i + 1, 15}});
+    auto write_fault = tb.run({{victim_set + 4 * STRIDE}, {BASE + 64}},
+                              false, Fault::Writeback, 5, 1);
+    tb.check(write_fault.overlaps == 6 && write_fault.under == 1 && !write_fault.reads,
+             "failed writeback vs held hit");
+
     std::mt19937 gen(seed + 1);
     std::vector<Request> random;
     for (int i = 0; i < 20000; ++i) {
@@ -233,6 +185,10 @@ int main(int argc, char** argv) {
     }
     auto stats = tb.run(random, true);
     std::printf("Random: reads=%u writes=%u bank stalls=%u response stalls=%u\n",
-                stats.reads, stats.writes, stats.conflicts, stats.holds);
+                stats.reads, stats.writes, stats.bank, stats.holds);
+    tb.check(stats.under && stats.same_set && stats.full && stats.overlaps, "coverage");
     tb.finish();
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "Core failure: %s\n", e.what());
+    return 1;
 }

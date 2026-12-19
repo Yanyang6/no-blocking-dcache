@@ -1,4 +1,4 @@
-// V0 blocking core. The line interface is independent of AXI beat timing.
+// Single-MSHR core with set-level blocking. The line interface is independent of AXI beat timing.
 module dcache_core
     import dcache_pkg::*;
 (
@@ -38,7 +38,7 @@ module dcache_core
     logic hit_valid, hit_fire, store_fire;
     cpu_resp_t hit_resp;
 
-    logic s1_block;
+    logic s1_block, set_conflict;
     logic miss_valid, miss_ready, miss_busy, miss_resp_valid;
     cpu_resp_t miss_resp;
     index_t miss_index, update_index;
@@ -63,18 +63,20 @@ module dcache_core
     assign hit_valid  = rst_n_i && s2_valid_q && (|hit_vec);
     assign miss_valid = rst_n_i && s2_valid_q && !(|hit_vec);
 
-    // The two response sources are mutually exclusive in V0.
+    // A younger hit may return while the MSHR is busy. RESP excludes hits.
     assign hit_resp = '{id: s2_req_q.id, rdata: s2_req_q.write ? '0 : words[hit_way],
                         error: 1'b0};
     assign resp_valid_o = hit_valid || miss_resp_valid;
-    assign resp_o = miss_busy ? miss_resp : hit_resp;
+    assign resp_o = miss_resp_valid ? miss_resp : hit_resp;
     assign hit_fire = hit_valid && resp_ready_i;
     assign store_fire = hit_fire && s2_req_q.write;
 
     // A miss cannot be replaced by a new S1 request even on its handoff edge.
     // A bank conflict blocks only the incoming load, never the retiring store.
     assign bank_conflict = store_fire && req_valid_i && !req_i.write && s1_bank == s2_bank;
-    assign req_ready_o = rst_n_i && !miss_busy && !s1_block && (!s2_valid_q || hit_fire) && !bank_conflict;
+    assign set_conflict = miss_busy && req_valid_i && s1_index == miss_index;
+    assign req_ready_o = rst_n_i && !s1_block && !set_conflict &&
+                         (!s2_valid_q || hit_fire) && !bank_conflict;
     assign s1_fire = req_valid_i && req_ready_o;
 
     always_ff @(posedge clk_i) begin
@@ -127,7 +129,7 @@ module dcache_core
     assign update_way = install ? victim_way : hit_way;
     dcache_metadata u_metadata (
         .clk_i, .rst_n_i,
-        .query_index_i   (miss_busy ? miss_index : s1_index),
+        .query_index_i   (s1_block ? miss_index : s1_index),
         .valid_o         (valid_vec),
         .dirty_o         (dirty_vec),
         .update_index_i  (update_index),
@@ -179,7 +181,12 @@ module dcache_core
     default clocking cb @(posedge clk_i); endclocking
     default disable iff (!rst_n_i);
     assert property (s2_valid_q |-> $onehot0(hit_vec));
-    assert property (miss_busy |-> !s2_valid_q && !req_ready_o);
+    assert property (s1_block |-> !req_ready_o);
+    assert property (s1_fire && miss_busy |-> s1_index != miss_index);
+    assert property (s2_valid_q && miss_busy |-> s2_index != miss_index);
+    assert property (install |-> !s1_fire && !hit_valid);
+    assert property (miss_valid && !miss_ready |=>
+                     miss_valid && $stable({s2_req_q, s2_way_valid_q}));
     assert property (miss_valid |-> !s1_fire);
     assert property (miss_valid && miss_ready |=> miss_busy && !s2_valid_q);
     assert property (bank_conflict |=> !s2_valid_q);

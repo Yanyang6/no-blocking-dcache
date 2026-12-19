@@ -7,7 +7,7 @@ module dcache_metadata
     output logic [NUM_WAYS-1:0] valid_o,
     output logic [NUM_WAYS-1:0] dirty_o,
 
-    // V0: Store Hit and Refill Install share one write port.
+    // V1: Store Hit and Refill Install share one write port.
     input  index_t              update_index_i,
     input  way_t                update_way_i,
     input  logic                store_hit_i,

@@ -1,7 +1,7 @@
 #include "Vdcache_top.h"
 #include "axi_memory.h"
 #include "unit_sim.h"
-#include "v0_reference.h"
+#include "cache_reference.h"
 #include <cstdio>
 #include <cstdlib>
 #include <deque>

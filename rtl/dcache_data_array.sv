@@ -70,7 +70,7 @@ module dcache_data_array
     end
 
 `ifndef SYNTHESIS
-    // V0 blocks the pipeline during victim reads and refill installation.
+    // V1 blocks the pipeline during victim reads and refill installation.
     assert property (@(posedge clk_i)
         (line_read_en_i || line_write_en_i) |-> !(word_read_en_i || word_write_en_i));
 `endif

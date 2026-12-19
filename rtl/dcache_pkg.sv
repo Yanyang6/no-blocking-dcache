@@ -1,5 +1,5 @@
 package dcache_pkg;
-    // V0 configuration shared by all modules in this build.
+    // V1 configuration shared by all modules in this build.
     localparam int unsigned ADDR_WIDTH       = 32;
     localparam int unsigned CPU_DATA_WIDTH   = 32;
     localparam int unsigned CPU_ID_WIDTH     = 4;
