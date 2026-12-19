@@ -76,3 +76,9 @@ test-miss:
 .PHONY: test-core
 test-core:
 	$(MAKE) run TOP=dcache_core
+
+.PHONY: test-top test-v0
+test-top:
+	$(MAKE) run TOP=dcache_top
+
+test-v0: test-pkg test-sram test-plru test-metadata test-tag test-data test-axi test-miss test-core test-top
